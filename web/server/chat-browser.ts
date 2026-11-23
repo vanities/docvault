@@ -1,6 +1,15 @@
 import { existsSync } from 'node:fs';
 import { chromium } from 'playwright-core';
+import { createLogger } from './logger.js';
 import { fetchPublicResource, type PublicResponse } from './public-web.js';
+
+const log = createLogger('Browser');
+
+// Chromium's start-up has its own limit, outside the page budget. On a busy host it can
+// take longer than the old 10 s limit: four CI runs between 2026-10-20 and 11-23 failed with
+// "browserType.launch: Timeout 10000ms exceeded" before any page was requested.
+const LAUNCH_TIMEOUT_MS = 30_000;
+const PAGE_BUDGET_MS = 15_000;
 
 export function browserExecutable(): string {
   const candidates = [
@@ -41,7 +50,8 @@ export async function readBrowserPage(
   options.signal?.throwIfAborted();
   const controller = new AbortController();
   const abort = () => controller.abort();
-  const timer = setTimeout(abort, 15_000);
+  const budgetStart = Date.now();
+  let budgetTimer = setTimeout(abort, PAGE_BUDGET_MS);
   options.signal?.addEventListener('abort', abort, { once: true });
   let browser: Awaited<ReturnType<typeof chromium.launch>> | undefined;
   let closeOnAbort: (() => void) | undefined;
@@ -67,20 +77,33 @@ export async function readBrowserPage(
     // Playwright routing does not intercept every hop of Chromium-followed
     // redirects. Follow and validate them ourselves, never fulfill a redirect.
     const initial = await loadResource(url);
-    browser = await chromium.launch({
-      executablePath: browserExecutable(),
-      headless: true,
-      args: [
-        ...(process.platform === 'linux' && process.getuid?.() === 0 ? ['--no-sandbox'] : []),
-        '--disable-dev-shm-usage',
-        '--disable-background-networking',
-        '--disable-quic',
-        '--dns-prefetch-disable',
-        '--force-webrtc-ip-handling-policy=disable_non_proxied_udp',
-        '--host-resolver-rules=MAP * ~NOTFOUND',
-      ],
-      timeout: 10_000,
-    });
+    // The page budget pauses while Chromium starts; LAUNCH_TIMEOUT_MS bounds the start.
+    clearTimeout(budgetTimer);
+    controller.signal.throwIfAborted();
+    const budgetLeft = PAGE_BUDGET_MS - (Date.now() - budgetStart);
+    const launchStart = Date.now();
+    try {
+      browser = await chromium.launch({
+        executablePath: browserExecutable(),
+        headless: true,
+        args: [
+          ...(process.platform === 'linux' && process.getuid?.() === 0 ? ['--no-sandbox'] : []),
+          '--disable-dev-shm-usage',
+          '--disable-background-networking',
+          '--disable-quic',
+          '--dns-prefetch-disable',
+          '--force-webrtc-ip-handling-policy=disable_non_proxied_udp',
+          '--host-resolver-rules=MAP * ~NOTFOUND',
+        ],
+        timeout: LAUNCH_TIMEOUT_MS,
+      });
+    } catch (err) {
+      const reason = err instanceof Error ? err.message.split('\n')[0] : String(err);
+      log.warn(`[launch] Chromium failed to start after ${Date.now() - launchStart}ms: ${reason}`);
+      throw err;
+    }
+    log.info(`[launch] Chromium started in ${Date.now() - launchStart}ms`);
+    budgetTimer = setTimeout(abort, Math.max(0, budgetLeft));
     closeOnAbort = () => {
       void browser?.close();
     };
@@ -151,7 +174,7 @@ export async function readBrowserPage(
     });
     return { url: page.url(), ...extracted, blockedRequests };
   } finally {
-    clearTimeout(timer);
+    clearTimeout(budgetTimer);
     options.signal?.removeEventListener('abort', abort);
     if (closeOnAbort) controller.signal.removeEventListener('abort', closeOnAbort);
     controller.abort();

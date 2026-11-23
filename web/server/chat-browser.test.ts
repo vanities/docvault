@@ -1,4 +1,6 @@
 // Real Chromium, fake public pages: no web server or external network required.
+// Tests that start Chromium allow 60 s: its 30 s start-up limit plus the 15 s page budget.
+// A busy CI runner has taken longer than 10 s just to start it.
 import { expect, test } from 'vite-plus/test';
 import { readBrowserPage } from './chat-browser.js';
 import { resolvePublicUrl, type PublicResponse } from './public-web.js';
@@ -39,7 +41,7 @@ test('reads JavaScript-rendered content and follows public redirects', async () 
     url: 'https://example.org/source',
   });
   expect(seen).toContain('https://fixture.example.test/data');
-}, 20_000);
+}, 60_000);
 test('blocks private redirects, POSTs, and websocket connections', async () => {
   const requests: string[] = [];
   const result = await readBrowserPage('https://fixture.example.test/', {
@@ -59,7 +61,7 @@ test('blocks private redirects, POSTs, and websocket connections', async () => {
   expect(result.text).toBe('Safe fixture');
   expect(result.blockedRequests).toBeGreaterThanOrEqual(2);
   expect(requests.some((url) => url.includes('/write') || url.includes('/private'))).toBe(false);
-}, 20_000);
+}, 60_000);
 test('rejects local URLs and honours cancellation', async () => {
   await expect(readBrowserPage('http://127.0.0.1/')).rejects.toThrow(/blocked/);
   const controller = new AbortController();
