@@ -8,6 +8,8 @@ const dataDir = vi.hoisted(() => {
   const os = require('node:os') as typeof import('node:os');
   const p = require('node:path') as typeof import('node:path');
   const dir = p.join(os.tmpdir(), `docvault-assignments-routes-${Date.now()}`);
+  // The stores expect DATA_DIR to exist, as the mounted volume does in production.
+  (require('node:fs') as typeof import('node:fs')).mkdirSync(dir, { recursive: true });
   process.env.DOCVAULT_DATA_DIR = dir;
   return dir;
 });

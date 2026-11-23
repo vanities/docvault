@@ -165,8 +165,9 @@ export default defineConfig({
     // those must never run as part of the app suite.
     include: ['src/**/*.test.{ts,tsx}', 'server/**/*.test.ts'],
     // No test may probe the real internet (server/connectivity.ts); tests that
-    // need an outage build their own monitor with a fake probe.
-    env: { DOCVAULT_CONNECTIVITY_PROBES: 'off' },
+    // need an outage build their own monitor with a fake probe. No test writes
+    // log files (server/logger.ts); logger-files.test.ts fails if this goes.
+    env: { DOCVAULT_CONNECTIVITY_PROBES: 'off', DOCVAULT_LOG_FILES: 'off' },
   },
   resolve: {
     alias: {

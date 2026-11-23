@@ -354,6 +354,8 @@ docs/ios/*.png
 !web/server/research-politics-links.test.ts
 !web/server/routes/research.domain.test.ts
 !web/server/routes/research.intelligence.test.ts
+# Exception: logger file-switch test logs one fabricated line into a temp directory
+!web/server/logger-files.test.ts
 
 # Native app builds and private signing configuration
 # Selected archive tests use only fabricated documents and a temporary vault.

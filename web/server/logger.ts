@@ -98,6 +98,11 @@ const LOGGER_DATA_DIR =
   path.join(__dirname, '..', '..', 'data');
 const LOGS_DIR = path.join(LOGGER_DATA_DIR, 'logs');
 const LOG_RETENTION_DAYS = 90;
+// `off` keeps lines in memory and on the console only. The test run sets it
+// (vite.config.ts): these writes finish in the background, so a suite that
+// deleted its temp data folder raced the last line (ENOTEMPTY in CI on
+// 2026-11-23), and suites without a temp folder wrote into the real data/logs.
+const LOG_FILES_ENABLED = process.env.DOCVAULT_LOG_FILES !== 'off';
 
 let cachedTodayDate: string | null = null;
 // Serial write chain — prevents line interleaving from concurrent appendFile
@@ -114,6 +119,7 @@ function getLogFilePath(date: string): string {
 }
 
 function queueDiskWrite(entry: LogEntry): void {
+  if (!LOG_FILES_ENABLED) return;
   const today = getTodayDate();
   const dayRolled = cachedTodayDate !== null && cachedTodayDate !== today;
   cachedTodayDate = today;
