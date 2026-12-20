@@ -221,6 +221,7 @@ export type YouTubeFailureCode =
   | 'timeout'
   | 'network'
   | 'unavailable'
+  | 'members-only'
   | 'no-captions'
   | 'not-ready'
   | 'extractor';
@@ -244,6 +245,13 @@ export class YouTubeTranscriptError extends Error {
     this.attempts = attempts;
     this.retryAt = retryAt;
   }
+}
+
+/** Failures a channel job meets in normal operation: a stream whose captions are still
+ * processing, and a members-only upload (some channels post several a week). They are
+ * logged at info, because an error line during a scraper run marks that run as warned. */
+export function isRoutineYouTubeFailure(code: YouTubeFailureCode | undefined): boolean {
+  return code === 'not-ready' || code === 'members-only';
 }
 
 export interface YtDlpProcessResult {
@@ -323,8 +331,13 @@ function processFailure(result: YtDlpProcessResult, attempts: number): YouTubeTr
       attempts
     );
   }
+  // Ahead of 'unavailable', whose wording ("Video unavailable") a members-only message can
+  // share: a members-only upload can never be filed without a membership, but it is routine.
+  if (/members.only|available to this channel/i.test(result.stderr)) {
+    return new YouTubeTranscriptError(reason, 'members-only', false, attempts);
+  }
   if (
-    /private video|members.only|available to this channel|video unavailable|removed by the uploader|age.restricted|sign in to confirm/i.test(
+    /private video|video unavailable|removed by the uploader|age.restricted|sign in to confirm/i.test(
       result.stderr
     )
   ) {
@@ -416,6 +429,10 @@ export function createYouTubeTranscriptFetcher(
         const retryAt = new Date(now() + NOT_READY_RETRY_MS).toISOString();
         log.info(`[not-ready] videoId=${videoId} stage=${stage} retryAt=${retryAt}`);
         throw new YouTubeTranscriptError(error.message, error.code, true, attempt, retryAt);
+      }
+      if (error.code === 'members-only') {
+        log.info(`[members-only] videoId=${videoId} stage=${stage} skipped: ${error.message}`);
+        throw error;
       }
       if (!error.retryable || attempt === 3) {
         log.error(

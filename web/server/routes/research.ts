@@ -33,6 +33,7 @@ import {
   YOUTUBE_EXTRACTOR_VERSION,
   extractVideoId,
   fetchYouTubeTranscript,
+  isRoutineYouTubeFailure,
   YouTubeTranscriptError,
 } from '../parsers/youtube-transcript.js';
 import {
@@ -704,9 +705,12 @@ export async function handleResearchRoutes(
       const failure = err instanceof YouTubeTranscriptError ? err : null;
       const notReady = failure?.code === 'not-ready';
       const detail = `code=${failure?.code ?? 'unknown'} attempts=${failure?.attempts ?? 1} retryable=${failure?.retryable ?? false} reason=${msg}`;
-      // Not-ready is routine (a stream's captions are still processing). Logged
-      // as an error, it would mark every scraper run that defers one as warned.
+      // Not-ready (a stream's captions are still processing) and members-only (some
+      // channels post several a week) are routine. Logged as errors, they would mark
+      // every scraper run that meets one as warned.
       if (notReady) log.info(`YouTube ingest deferred for ${url}: ${detail}`);
+      else if (isRoutineYouTubeFailure(failure?.code))
+        log.info(`YouTube ingest skipped for ${url}: ${detail}`);
       else log.error(`YouTube ingest failed for ${url}: ${detail}`);
       const response = jsonResponse(
         {

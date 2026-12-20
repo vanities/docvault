@@ -96,7 +96,14 @@ while IFS=$'\t' read -r VIDEO_URL TITLE; do
     # later run files it; deferred=N asks the runner to check back early.
     printf '[%s] Deferred until captions are published: %s\n' "$JOB_ID" "$VIDEO_URL"
     DEFERRED_COUNT=$((DEFERRED_COUNT + 1))
-  elif grep -qiE "members.only|available to this channel|private video|video unavailable|age.restricted|removed by the uploader" "$RESPONSE" 2>/dev/null; then
+  elif grep -qiE "members.only|available to this channel" "$RESPONSE" 2>/dev/null; then
+    # Members-only uploads are routine on channels with memberships and can't be filed
+    # without one, so they skip without a warning (the server logs them at info too).
+    printf '%s\n' "$VIDEO_URL" >> "$PROCESSED_URLS"
+    printf '%s\t%s\n' "$VIDEO_URL" "$TITLE" >> "$OUT_DIR/skipped-members-only.tsv"
+    printf '[%s] Members-only video skipped: %s\n' "$JOB_ID" "$VIDEO_URL"
+    SKIPPED_COUNT=$((SKIPPED_COUNT + 1))
+  elif grep -qiE "private video|video unavailable|age.restricted|removed by the uploader" "$RESPONSE" 2>/dev/null; then
     printf '%s\n' "$VIDEO_URL" >> "$PROCESSED_URLS"
     printf '%s\t%s\n' "$VIDEO_URL" "$TITLE" >> "$OUT_DIR/skipped-inaccessible.tsv"
     printf '[%s] WARNING: unavailable video skipped: %s\n' "$JOB_ID" "$VIDEO_URL" >&2

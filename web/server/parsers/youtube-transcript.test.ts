@@ -3,6 +3,7 @@ import path from 'path';
 import { describe, expect, test } from 'vite-plus/test';
 import {
   createYouTubeTranscriptFetcher,
+  isRoutineYouTubeFailure,
   selectEnglishCaption,
   type YtDlpProcessResult,
 } from './youtube-transcript';
@@ -140,6 +141,38 @@ describe('YouTube caption collection', () => {
       attempts: 1,
     });
     expect(h.commands).toHaveLength(2);
+  });
+
+  test('a members-only video is a routine skip, not an unavailable failure', async () => {
+    // yt-dlp's wording for a members-only upload, refused at the metadata stage.
+    const h = harness([], {
+      metadataFailure: {
+        exitCode: 1,
+        stdout: '',
+        stderr: `ERROR: [youtube] ${FIRST}: Join this channel to get access to members-only content like this video, and other exclusive perks.`,
+      },
+    });
+    await expect(h.fetch(FIRST)).rejects.toMatchObject({
+      code: 'members-only',
+      retryable: false,
+      attempts: 1,
+    });
+    expect(h.commands).toHaveLength(1);
+    expect(h.delays).toEqual([]);
+
+    const tiered = harness([], {
+      metadataFailure: {
+        exitCode: 1,
+        stdout: '',
+        stderr: `ERROR: [youtube] ${FIRST}: Video unavailable. This video is available to this channel's members on level: Tier 1`,
+      },
+    });
+    await expect(tiered.fetch(FIRST)).rejects.toMatchObject({ code: 'members-only' });
+
+    expect(isRoutineYouTubeFailure('members-only')).toBe(true);
+    expect(isRoutineYouTubeFailure('not-ready')).toBe(true);
+    expect(isRoutineYouTubeFailure('unavailable')).toBe(false);
+    expect(isRoutineYouTubeFailure(undefined)).toBe(false);
   });
 
   test('a live, upcoming, or just-uploaded video without captions is not ready yet, not failed', async () => {
