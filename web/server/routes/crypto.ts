@@ -13,6 +13,7 @@ import {
 } from '../crypto.js';
 import { writeJsonAtomic } from '../write-lock.js';
 import { readJsonBody } from '../http.js';
+import { ndjsonResponse } from '../ndjson-stream.js';
 
 export async function handleCryptoRoutes(
   req: Request,
@@ -200,12 +201,12 @@ export async function handleCryptoRoutes(
     const stream = url.searchParams.get('stream') === '1';
 
     if (stream) {
-      // Stream NDJSON: emit each source as it completes, then final result
-      const encoder = new TextEncoder();
-      const readable = new ReadableStream({
-        async start(controller) {
-          const send = (data: unknown) =>
-            controller.enqueue(encoder.encode(JSON.stringify(data) + '\n'));
+      // Stream NDJSON: emit each source as it completes, then final result. A reader that
+      // leaves early (the withdrawals job's 5-minute budget) doesn't stop the sweep, which
+      // other readers share and which still refreshes the cache.
+      return ndjsonResponse(
+        'crypto:balances',
+        async (out) => {
           try {
             const portfolio = await fetchAllBalances(
               cryptoConfig.exchanges,
@@ -213,16 +214,16 @@ export async function handleCryptoRoutes(
               cryptoConfig.etherscanKey,
               cryptoConfig.manualHoldings,
               (current, total, label) => {
-                send({ type: 'progress', current, total, label });
+                out.send({ type: 'progress', current, total, label });
               },
               (source) => {
-                send({ type: 'source', source });
+                out.send({ type: 'source', source });
               },
               // The whole read still ends in `error` (a total with a hole in it is wrong), but
               // this line names the source that failed, so a reader can use the ones that
               // answered. The Crypto page ignores it and keeps that source's cached value.
               (source) => {
-                send({
+                out.send({
                   type: 'source-error',
                   sourceId: source.sourceId,
                   sourceType: source.sourceType,
@@ -232,26 +233,20 @@ export async function handleCryptoRoutes(
               }
             );
             await saveCryptoCache(portfolio);
-            send({ type: 'result', ...portfolio });
+            out.send({ type: 'result', ...portfolio });
           } catch (err) {
-            send({
+            out.send({
               type: 'error',
               message: err instanceof Error ? err.message : 'Crypto refresh failed',
             });
           }
-          controller.close();
         },
-      });
-
-      return new Response(readable, {
-        headers: {
-          'Content-Type': 'application/x-ndjson',
+        {
           'Access-Control-Allow-Origin': '*',
           'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
           'Access-Control-Allow-Headers': 'Content-Type',
-          'Cache-Control': 'no-cache',
-        },
-      });
+        }
+      );
     }
 
     // Non-streaming (backwards compatible)
@@ -331,28 +326,17 @@ export async function handleCryptoRoutes(
     // Stream progress or compute directly
     const stream = url.searchParams.get('stream') === '1';
     if (stream) {
-      return new Response(
-        new ReadableStream({
-          async start(controller) {
-            const encoder = new TextEncoder();
-            const send = (data: unknown) => {
-              controller.enqueue(encoder.encode(JSON.stringify(data) + '\n'));
-            };
-
-            try {
-              const gains = await fetchCryptoGains(exchanges, (current, total, label) => {
-                send({ type: 'progress', current, total, label });
-              });
-              await fs.writeFile(GAINS_CACHE_FILE, JSON.stringify(gains, null, 2));
-              send({ type: 'result', data: gains });
-            } catch (err) {
-              send({ type: 'error', message: err instanceof Error ? err.message : 'Failed' });
-            }
-            controller.close();
-          },
-        }),
-        { headers: { 'Content-Type': 'application/x-ndjson', 'Cache-Control': 'no-cache' } }
-      );
+      return ndjsonResponse('crypto:gains', async (out) => {
+        try {
+          const gains = await fetchCryptoGains(exchanges, (current, total, label) => {
+            out.send({ type: 'progress', current, total, label });
+          });
+          await fs.writeFile(GAINS_CACHE_FILE, JSON.stringify(gains, null, 2));
+          out.send({ type: 'result', data: gains });
+        } catch (err) {
+          out.send({ type: 'error', message: err instanceof Error ? err.message : 'Failed' });
+        }
+      });
     }
 
     // Non-streaming

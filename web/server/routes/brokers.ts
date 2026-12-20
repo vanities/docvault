@@ -19,6 +19,7 @@ import {
   type ActivitiesCache,
 } from '../brokers.js';
 import { readJsonBody } from '../http.js';
+import { ndjsonResponse } from '../ndjson-stream.js';
 
 export async function handleBrokersRoutes(
   req: Request,
@@ -131,31 +132,22 @@ export async function handleBrokersRoutes(
     const stream = url.searchParams.get('stream') === '1';
 
     if (stream) {
-      const encoder = new TextEncoder();
-      const readable = new ReadableStream({
-        async start(controller) {
+      // The refresh finishes and saves the cache even if the page that asked for it closes.
+      return ndjsonResponse(
+        'brokers:portfolio',
+        async (out) => {
           const portfolio = await buildPortfolio(accounts, (current, total, label) => {
-            controller.enqueue(
-              encoder.encode(JSON.stringify({ type: 'progress', current, total, label }) + '\n')
-            );
+            out.send({ type: 'progress', current, total, label });
           });
           await saveBrokerCache(portfolio);
-          controller.enqueue(
-            encoder.encode(JSON.stringify({ type: 'result', ...portfolio }) + '\n')
-          );
-          controller.close();
+          out.send({ type: 'result', ...portfolio });
         },
-      });
-
-      return new Response(readable, {
-        headers: {
-          'Content-Type': 'application/x-ndjson',
+        {
           'Access-Control-Allow-Origin': '*',
           'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
           'Access-Control-Allow-Headers': 'Content-Type',
-          'Cache-Control': 'no-cache',
-        },
-      });
+        }
+      );
     }
 
     // Non-streaming
@@ -201,49 +193,35 @@ export async function handleBrokersRoutes(
     };
 
     if (stream) {
-      const encoder = new TextEncoder();
-      const readable = new ReadableStream({
-        async start(controller) {
+      // The sync finishes and saves even if the page that asked for it closes.
+      return ndjsonResponse(
+        'brokers:activities',
+        async (out) => {
           try {
             const next = await syncAllSnapTradeActivities(
               settings.snaptrade as SnapTradeConfig,
               existing,
               (current, total, label) => {
-                controller.enqueue(
-                  encoder.encode(JSON.stringify({ type: 'progress', current, total, label }) + '\n')
-                );
+                out.send({ type: 'progress', current, total, label });
               }
             );
             await persist(next);
-            controller.enqueue(
-              encoder.encode(
-                JSON.stringify({
-                  type: 'result',
-                  ok: true,
-                  updatedAt: next.updatedAt,
-                  counts: counts(next),
-                }) + '\n'
-              )
-            );
-            controller.close();
+            out.send({
+              type: 'result',
+              ok: true,
+              updatedAt: next.updatedAt,
+              counts: counts(next),
+            });
           } catch (err) {
-            const detail = extractSnapTradeError(err);
-            controller.enqueue(
-              encoder.encode(JSON.stringify({ type: 'error', error: detail }) + '\n')
-            );
-            controller.close();
+            out.send({ type: 'error', error: extractSnapTradeError(err) });
           }
         },
-      });
-      return new Response(readable, {
-        headers: {
-          'Content-Type': 'application/x-ndjson',
+        {
           'Access-Control-Allow-Origin': '*',
           'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
           'Access-Control-Allow-Headers': 'Content-Type',
-          'Cache-Control': 'no-cache',
-        },
-      });
+        }
+      );
     }
 
     try {

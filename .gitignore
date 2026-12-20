@@ -342,6 +342,8 @@ docs/ios/*.png
 !web/server/chat-research-tools.test.ts
 !web/server/llm/codex-chat.test.ts
 !web/src/components/Chat/CalculationChartPreview.test.tsx
+# Exception: the NDJSON stream helper test sends synthetic progress lines only
+!web/server/ndjson-stream.test.ts
 # Existing tracked data/job/research tests use synthetic fixtures and temporary stores.
 !web/server/data.test.ts
 !web/server/deep-research-report.test.ts

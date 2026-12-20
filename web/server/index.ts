@@ -6,6 +6,7 @@ import { parseWithAI } from './parsers/ai.js';
 import { withAILimit } from './aiLimiter.js';
 import { fetchWeekForecast, geocodePlace } from './weather.js';
 import { readJsonBody } from './http.js';
+import { ndjsonResponse } from './ndjson-stream.js';
 
 // Shared data layer — all types, constants, loaders, and utilities
 import {
@@ -725,65 +726,48 @@ export async function handleRequest(
       let parsed = 0;
       let failed = 0;
 
-      // Stream progress as NDJSON
-      const stream = new ReadableStream({
-        async start(controller) {
-          const enc = new TextEncoder();
-          for (let i = 0; i < files.length; i++) {
-            const file = files[i];
-            controller.enqueue(
-              enc.encode(
-                JSON.stringify({
-                  type: 'progress',
-                  current: i + 1,
-                  total: files.length,
-                  fileName: file.name,
-                }) + '\n'
-              )
+      // Stream progress as NDJSON. Each file costs an AI call, so once the page that started
+      // this has gone, it stops at the next file instead of parsing the rest unseen.
+      return ndjsonResponse('parse-all', async (out) => {
+        for (let i = 0; i < files.length; i++) {
+          if (!out.open) {
+            logClaude.info(
+              `[Parse All] client left; stopping after ${i} of ${files.length} files (parsed=${parsed} failed=${failed})`
             );
+            return;
+          }
+          const file = files[i];
+          out.send({ type: 'progress', current: i + 1, total: files.length, fileName: file.name });
 
-            try {
-              const fullPath = path.join(entityPath, file.path);
+          try {
+            const fullPath = path.join(entityPath, file.path);
 
-              let parsedData: ParsedData = {
-                parsed: true,
-                parsedAt: new Date().toISOString(),
-              };
+            let parsedData: ParsedData = {
+              parsed: true,
+              parsedAt: new Date().toISOString(),
+            };
 
-              logClaude.info(`[Parse All] Using Claude Vision AI for ${file.name}`);
-              const aiData = await parseWithAI(fullPath, file.name);
-              if (aiData) {
-                // Same index-signature mismatch as the single-file parse path.
-                parsedData = {
-                  ...parsedData,
-                  ...aiData,
-                } as ParsedData;
-                await setParsedDataForFile(`${entityId}/${file.path}`, parsedData);
-                parsed++;
-              } else {
-                logClaude.warn(`AI returned no data for ${file.name}`);
-                failed++;
-              }
-            } catch (err) {
-              logClaude.error(`Failed to parse ${file.path}: ${err}`);
+            logClaude.info(`[Parse All] Using Claude Vision AI for ${file.name}`);
+            const aiData = await parseWithAI(fullPath, file.name);
+            if (aiData) {
+              // Same index-signature mismatch as the single-file parse path.
+              parsedData = {
+                ...parsedData,
+                ...aiData,
+              } as ParsedData;
+              await setParsedDataForFile(`${entityId}/${file.path}`, parsedData);
+              parsed++;
+            } else {
+              logClaude.warn(`AI returned no data for ${file.name}`);
               failed++;
             }
+          } catch (err) {
+            logClaude.error(`Failed to parse ${file.path}: ${err}`);
+            failed++;
           }
+        }
 
-          controller.enqueue(
-            enc.encode(
-              JSON.stringify({ type: 'done', ok: true, parsed, failed, total: files.length }) + '\n'
-            )
-          );
-          controller.close();
-        },
-      });
-
-      return new Response(stream, {
-        headers: {
-          'Content-Type': 'application/x-ndjson',
-          'Cache-Control': 'no-cache',
-        },
+        out.send({ type: 'done', ok: true, parsed, failed, total: files.length });
       });
     } catch (err) {
       return jsonResponse({ error: 'Failed to parse files', details: String(err) }, 500);
