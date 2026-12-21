@@ -20,6 +20,7 @@
 
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { createLogger } from '../logger.js';
+import { agentBaseEnv } from './agent-env.js';
 
 const log = createLogger('Codex');
 
@@ -45,7 +46,7 @@ export interface CodexClientOptions {
   binaryPath?: string;
   /** Working directory for the agent. */
   cwd?: string;
-  /** Extra env on top of process.env. */
+  /** Extra env on top of the allowlisted base (agent-env.ts), never process.env. */
   env?: Record<string, string>;
   /** CODEX_HOME — dir holding auth.json (from `codex login`) and config.toml. */
   codexHome?: string;
@@ -82,7 +83,7 @@ export class CodexAppServerClient {
     this.opts = opts;
     const bin = opts.binaryPath ?? 'codex';
     const env: NodeJS.ProcessEnv = {
-      ...process.env,
+      ...agentBaseEnv(),
       ...(opts.env ?? {}),
       ...(opts.codexHome ? { CODEX_HOME: opts.codexHome } : {}),
     };

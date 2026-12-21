@@ -382,3 +382,4 @@ web/.env*
 !web/server/llm/antigravity.test.ts
 !web/server/llm/antigravity-chat.test.ts
 !web/server/llm/agent-commands.test.ts
+!web/server/llm/agent-env.test.ts

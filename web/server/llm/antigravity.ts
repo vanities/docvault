@@ -25,6 +25,7 @@ import { DATA_DIR } from '../data.js';
 import { createLogger } from '../logger.js';
 import { AcpClient, AcpRequestError } from './acp-client.js';
 import { AGENT_HIDDEN_ENTRIES } from './agent-data-view.js';
+import { agentBaseEnv } from './agent-env.js';
 
 const log = createLogger('Antigravity');
 
@@ -59,36 +60,15 @@ export const agySettingsPath = (home: string) => path.join(cliDir(home), 'settin
 /** Presence only: DocVault never opens this file (see the terms note above). */
 const signInFile = (home: string) => path.join(cliDir(home), 'antigravity-oauth-token');
 
-const PASSTHROUGH_ENV = [
-  'PATH',
-  'TZ',
-  'LANG',
-  'LC_ALL',
-  'TMPDIR',
-  'SSL_CERT_FILE',
-  'SSL_CERT_DIR',
-  'HTTPS_PROXY',
-  'https_proxy',
-  'HTTP_PROXY',
-  'http_proxy',
-  'NO_PROXY',
-  'no_proxy',
-];
-
 /**
- * The complete environment for every agy process. DocVault's own environment
- * holds the master key, the login password and other tokens, and an agent can
- * read its own environment, so only the variables named here pass through.
+ * The complete environment for every agy process: the allowlisted base
+ * (agent-env.ts), with HOME moved to agy's own folder.
  */
 export function antigravityEnv(
   home: string,
   base: NodeJS.ProcessEnv = process.env
 ): Record<string, string> {
-  const env: Record<string, string> = {};
-  for (const key of PASSTHROUGH_ENV) {
-    const value = base[key];
-    if (value) env[key] = value;
-  }
+  const env = agentBaseEnv(base);
   return {
     ...env,
     LANG: env.LANG || 'C.UTF-8',

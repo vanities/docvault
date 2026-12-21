@@ -9,6 +9,7 @@
 import { spawn } from 'node:child_process';
 import { getCodexChatConfig, jsonResponse } from '../data.js';
 import { createLogger } from '../logger.js';
+import { agentBaseEnv } from '../llm/agent-env.js';
 
 const log = createLogger('CodexAuth');
 
@@ -27,7 +28,7 @@ export async function handleCodexAuthRoutes(
   const cfg = await getCodexChatConfig();
   const bin = cfg.binaryPath || 'codex';
   const env: NodeJS.ProcessEnv = {
-    ...process.env,
+    ...agentBaseEnv(),
     ...(cfg.codexHome ? { CODEX_HOME: cfg.codexHome } : {}),
   };
 
