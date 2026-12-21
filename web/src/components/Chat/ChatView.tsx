@@ -1391,7 +1391,7 @@ export function ChatView() {
                 chatConfig.billing === 'subscription'
                   ? 'your subscription (no API billing)'
                   : 'the API key (bills credits)'
-              }${chatConfig.backend === 'codex' ? ' via Codex' : ''}${
+              }${chatConfig.backend === 'codex' ? ' via Codex' : chatConfig.backend === 'antigravity' ? ' via Antigravity' : ''}${
                 chatConfig.effort && chatConfig.effort !== 'default'
                   ? `, ${chatConfig.effort} effort`
                   : ''

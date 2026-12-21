@@ -1,6 +1,6 @@
 // AI Credentials — all provider auth in one card: Anthropic API key, Claude
-// OAuth subscription token, OpenAI API key + base URL, and one-click Codex
-// sign-in (device-auth). Model/agent ROUTING lives in the Models & Chat card;
+// OAuth subscription token, OpenAI API key + base URL, one-click Codex
+// sign-in (device-auth), and Antigravity install + Google sign-in. Model/agent ROUTING lives in the Models & Chat card;
 // this card is purely credentials. (File name kept as AiLabsKeysSection so
 // SettingsView's import is stable.)
 
@@ -12,6 +12,7 @@ import { Card } from '@/components/ui/card';
 import { useToast } from '../../hooks/useToast';
 import { copyToClipboard } from '@/lib/utils';
 import { API_BASE } from '../../constants';
+import { AntigravitySignIn } from './AntigravitySignIn';
 
 interface SettingsData {
   hasAnthropicKey?: boolean;
@@ -558,6 +559,8 @@ export function AiLabsKeysSection() {
             </>
           )}
         </div>
+
+        <AntigravitySignIn />
       </div>
     </Card>
   );

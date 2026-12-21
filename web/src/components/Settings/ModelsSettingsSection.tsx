@@ -1,9 +1,9 @@
 // Models & Chat — every task carries its own explicit model (no global default):
 //   • Document parsing & forms — provider + model
-//   • Chat backend — Claude (+ its model) or Codex (+ its model)
+//   • Chat backend — Claude, Codex or Antigravity (+ each one's model)
 //   • Deep Research — Agent (Claude Code + WebSearch on the subscription) or
 //     API (direct web_search; provider + model)
-// Credentials (keys, tokens, Codex sign-in) live in the AI Credentials card.
+// Credentials (keys, tokens, Codex and Antigravity sign-in) live in the AI Credentials card.
 // Model lists load live from each provider's /v1/models (GET /api/models).
 
 import { useCallback, useEffect, useState } from 'react';
@@ -15,6 +15,7 @@ import { useToast } from '../../hooks/useToast';
 import { API_BASE } from '../../constants';
 
 type Provider = 'anthropic' | 'openai';
+type ChatBackend = 'claude' | 'codex' | 'antigravity';
 type ModelEffort = 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max';
 interface ModelRef {
   provider: Provider;
@@ -28,10 +29,12 @@ interface SettingsData {
   chat?: {
     mode?: 'agent' | 'api';
     apiModel?: ModelRef;
-    backend?: 'claude' | 'codex';
+    backend?: ChatBackend;
     claudeEffort?: ModelEffort;
     codexModel?: string;
     codexEffort?: ModelEffort;
+    antigravityModel?: string;
+    antigravityEffort?: ModelEffort;
   };
   deepResearch?: { mode?: 'agent' | 'api'; agentBackend?: 'claude' | 'codex'; model?: ModelRef };
   dailyNews?: {
@@ -57,6 +60,8 @@ const EFFORTS: Record<Provider, ModelEffort[]> = {
   anthropic: ['low', 'medium', 'high', 'xhigh', 'max'],
   openai: ['minimal', 'low', 'medium', 'high', 'xhigh'],
 };
+// Antigravity's thinking levels; the server picks the closest one each model offers.
+const ANTIGRAVITY_EFFORTS: ModelEffort[] = ['low', 'medium', 'high', 'xhigh'];
 const CUSTOM = '__custom__';
 const DEFAULT_CLAUDE_MODEL = 'claude-sonnet-4-6';
 // Mirrors getDailyNewsConfig() in server/data.ts.
@@ -80,10 +85,17 @@ export function ModelsSettingsSection() {
     provider: 'anthropic',
     model: DEFAULTS.anthropic,
   });
-  const [chatBackend, setChatBackend] = useState<'claude' | 'codex'>('claude');
+  const [chatBackend, setChatBackend] = useState<ChatBackend>('claude');
   const [claudeEffort, setClaudeEffort] = useState<ModelEffort | ''>('');
   const [codexModel, setCodexModel] = useState('');
   const [codexEffort, setCodexEffort] = useState<ModelEffort | ''>('');
+  const [antigravityModel, setAntigravityModel] = useState(''); // '' = account default
+  const [antigravityEffort, setAntigravityEffort] = useState<ModelEffort | ''>('');
+  const [antigravityAccount, setAntigravityAccount] = useState<{
+    plan: string | null;
+    models: Array<{ id: string; name: string }>;
+    error?: string;
+  } | null>(null);
   const [drMode, setDrMode] = useState<'agent' | 'api'>('api');
   const [drAgentBackend, setDrAgentBackend] = useState<'claude' | 'codex'>('claude');
   const [drModel, setDrModel] = useState<ModelRef>({
@@ -126,7 +138,11 @@ export function ModelsSettingsSection() {
       setParsing(d.modelRouting?.parsing ?? anthropicFallback);
       setChatMode(d.chat?.mode === 'api' ? 'api' : 'agent');
       setChatApiModel(d.chat?.apiModel ?? anthropicFallback);
-      setChatBackend(d.chat?.backend === 'codex' ? 'codex' : 'claude');
+      setChatBackend(
+        d.chat?.backend === 'codex' || d.chat?.backend === 'antigravity' ? d.chat.backend : 'claude'
+      );
+      setAntigravityModel(d.chat?.antigravityModel ?? '');
+      setAntigravityEffort(d.chat?.antigravityEffort ?? '');
       setClaudeEffort(d.chat?.claudeEffort ?? '');
       setCodexModel(d.chat?.codexModel ?? '');
       setCodexEffort(d.chat?.codexEffort ?? '');
@@ -193,6 +209,25 @@ export function ModelsSettingsSection() {
     [addToast]
   );
 
+  // The Antigravity model list belongs to the signed-in Google account, so it
+  // loads only when that backend is picked (the server caches it 10 minutes).
+  useEffect(() => {
+    if (chatBackend !== 'antigravity' || antigravityAccount) return;
+    void fetch(`${API_BASE}/antigravity/account`)
+      .then(async (r) => {
+        const d = await r.json();
+        if (!r.ok) throw new Error(d.error ?? `HTTP ${r.status}`);
+        setAntigravityAccount({ plan: d.plan ?? null, models: d.models ?? [] });
+      })
+      .catch((err: unknown) =>
+        setAntigravityAccount({
+          plan: null,
+          models: [],
+          error: err instanceof Error ? err.message : 'could not load the model list',
+        })
+      );
+  }, [chatBackend, antigravityAccount]);
+
   useEffect(() => {
     void load();
     void fetchModels();
@@ -230,6 +265,8 @@ export function ModelsSettingsSection() {
             claudeEffort,
             codexModel: codexModel.trim(),
             codexEffort,
+            antigravityModel,
+            antigravityEffort,
           },
           deepResearch: { mode: drMode, agentBackend: drAgentBackend, model: drModel },
           dailyNews: {
@@ -311,7 +348,7 @@ export function ModelsSettingsSection() {
             className={selectClass}
           >
             <option value="agent">
-              Agent — Claude Code / Codex on your subscription (no API billing)
+              Agent — Claude Code / Codex / Antigravity on your subscription (no API billing)
             </option>
             <option value="api">
               API — direct Anthropic call (provider + model, bills credits)
@@ -328,11 +365,12 @@ export function ModelsSettingsSection() {
                   </label>
                   <select
                     value={chatBackend}
-                    onChange={(e) => setChatBackend(e.target.value as 'claude' | 'codex')}
+                    onChange={(e) => setChatBackend(e.target.value as ChatBackend)}
                     className={selectClass}
                   >
                     <option value="claude">Claude — Claude Code (Claude sub)</option>
                     <option value="codex">Codex — app-server (OpenAI sub)</option>
+                    <option value="antigravity">Antigravity — agy (Google AI sub)</option>
                   </select>
                 </div>
                 {chatBackend === 'claude' ? (
@@ -352,6 +390,38 @@ export function ModelsSettingsSection() {
                         provider="anthropic"
                         value={claudeEffort}
                         onChange={setClaudeEffort}
+                      />
+                    </div>
+                  </>
+                ) : chatBackend === 'antigravity' ? (
+                  <>
+                    <div className="min-w-0 flex-1">
+                      <label className="block text-[11px] text-surface-500 mb-1">
+                        Antigravity model
+                      </label>
+                      <select
+                        value={antigravityModel}
+                        onChange={(e) => setAntigravityModel(e.target.value)}
+                        className={selectClass}
+                      >
+                        <option value="">Account default</option>
+                        {antigravityModel &&
+                          !antigravityAccount?.models.some((m) => m.id === antigravityModel) && (
+                            <option value={antigravityModel}>{antigravityModel}</option>
+                          )}
+                        {antigravityAccount?.models.map((m) => (
+                          <option key={m.id} value={m.id}>
+                            {m.name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="sm:w-40">
+                      <EffortSelect
+                        efforts={ANTIGRAVITY_EFFORTS}
+                        label="Thinking"
+                        value={antigravityEffort}
+                        onChange={setAntigravityEffort}
                       />
                     </div>
                   </>
@@ -382,7 +452,11 @@ export function ModelsSettingsSection() {
               <p className="text-[11px] text-surface-600 leading-relaxed">
                 {chatBackend === 'codex'
                   ? 'Runs codex on your ChatGPT subscription with native tools — no API billing. Sign in via AI Credentials.'
-                  : 'Runs Claude Code on your Claude subscription with DocVault tools — no API billing. Uses the OAuth token from AI Credentials.'}
+                  : chatBackend === 'antigravity'
+                    ? `Runs Google's Antigravity agent on your Google AI subscription, read-only, with its own file and web tools plus DocVault's research tools. Install and sign in via AI Credentials.${
+                        antigravityAccount?.plan ? ` Plan: ${antigravityAccount.plan}.` : ''
+                      }${antigravityAccount?.error ? ` (${antigravityAccount.error})` : ''}`
+                    : 'Runs Claude Code on your Claude subscription with DocVault tools — no API billing. Uses the OAuth token from AI Credentials.'}
               </p>
             </div>
           ) : (
@@ -707,11 +781,14 @@ export function ModelsSettingsSection() {
  */
 function EffortSelect({
   provider,
+  efforts,
   value,
   onChange,
   label = 'Effort',
 }: {
-  provider: Provider;
+  provider?: Provider;
+  /** Levels to offer instead of the provider's list. */
+  efforts?: ModelEffort[];
   value: ModelEffort | '';
   onChange: (v: ModelEffort | '') => void;
   label?: string;
@@ -726,7 +803,7 @@ function EffortSelect({
         title="How much reasoning/thinking the model applies — higher is smarter but slower and costlier"
       >
         <option value="">Default</option>
-        {EFFORTS[provider].map((e) => (
+        {(efforts ?? EFFORTS[provider ?? 'anthropic']).map((e) => (
           <option key={e} value={e}>
             {e}
           </option>
