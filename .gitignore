@@ -377,3 +377,8 @@ web/tax-plan/
 web/.env*
 !web/.env.example
 !web/.env.deploy.example
+# Exception: the Antigravity backend tests drive scripted fake agents over stdio with synthetic files only
+!web/server/llm/acp-client.test.ts
+!web/server/llm/antigravity.test.ts
+!web/server/llm/antigravity-chat.test.ts
+!web/server/llm/agent-commands.test.ts

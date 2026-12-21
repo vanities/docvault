@@ -310,6 +310,8 @@ export interface Settings {
    * with curated in-process MCP tools. 'codex' drives `codex app-server` on the
    * OpenAI/ChatGPT subscription with NATIVE tools over a secrets-excluded view
    * of the data dir (no MCP — matches t3code). See server/llm/codex-chat.ts.
+   * 'antigravity' drives Google's `agy acp` on the Google AI subscription the
+   * same way, read-only through agy's own deny rules. See server/llm/antigravity.ts.
    */
   chat?: {
     /** 'agent' (Claude Code / Codex on your subscription, no API billing) or
@@ -317,7 +319,7 @@ export interface Settings {
     mode?: 'agent' | 'api';
     /** Model for API mode (Anthropic only for now; an OpenAI pick falls back). */
     apiModel?: ModelRef;
-    backend?: 'claude' | 'codex';
+    backend?: ChatBackend;
     /** Reasoning effort for the Claude chat backend; unset = model default. */
     claudeEffort?: ModelEffort;
     /** Codex model, e.g. 'gpt-5.5'. */
@@ -328,6 +330,10 @@ export interface Settings {
     codexHome?: string;
     /** Codex binary path; default 'codex' (resolved on PATH). */
     codexBinary?: string;
+    /** Antigravity model from the account's list, e.g. 'gemini-4-neon'; unset = account default. */
+    antigravityModel?: string;
+    /** Thinking level for the Antigravity backend; unset = the model's default. */
+    antigravityEffort?: ModelEffort;
   };
   /**
    * Deep Research engine: 'api' (direct web_search call, provider-flexible) or
@@ -732,12 +738,25 @@ export async function getWeatherConfig(): Promise<WeatherConfig> {
   };
 }
 
-export type ChatBackend = 'claude' | 'codex';
+export type ChatBackend = 'claude' | 'codex' | 'antigravity';
 
-/** Which agent backend powers chat: 'claude' (default) or 'codex' (OpenAI sub). */
+/** Which agent backend powers chat: 'claude' (default), 'codex' (OpenAI sub) or 'antigravity' (Google AI sub). */
 export async function getChatBackend(): Promise<ChatBackend> {
   const settings = await loadSettings();
-  return settings.chat?.backend === 'codex' ? 'codex' : 'claude';
+  const backend = settings.chat?.backend;
+  return backend === 'codex' || backend === 'antigravity' ? backend : 'claude';
+}
+
+/** Antigravity chat settings; unset values follow the Google account's defaults. */
+export async function getAntigravityChatConfig(): Promise<{
+  model?: string;
+  effort?: ModelEffort;
+}> {
+  const settings = await loadSettings();
+  return {
+    model: settings.chat?.antigravityModel || undefined,
+    effort: settings.chat?.antigravityEffort,
+  };
 }
 
 /**

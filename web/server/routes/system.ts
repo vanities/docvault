@@ -356,6 +356,8 @@ export async function handleSettingsRoutes(
         codexEffort?: unknown;
         codexHome?: unknown;
         codexBinary?: unknown;
+        antigravityModel?: unknown;
+        antigravityEffort?: unknown;
       };
       if (c.mode === 'agent' || c.mode === 'api') settings.chat.mode = c.mode;
       if (c.apiModel === null) {
@@ -364,13 +366,15 @@ export async function handleSettingsRoutes(
         const parsedChatApi = modelRefOf(c.apiModel);
         if (parsedChatApi) settings.chat.apiModel = parsedChatApi;
       }
-      if (c.backend === 'claude' || c.backend === 'codex') settings.chat.backend = c.backend;
-      for (const k of ['codexModel', 'codexHome', 'codexBinary'] as const) {
+      if (c.backend === 'claude' || c.backend === 'codex' || c.backend === 'antigravity') {
+        settings.chat.backend = c.backend;
+      }
+      for (const k of ['codexModel', 'codexHome', 'codexBinary', 'antigravityModel'] as const) {
         const v = c[k];
         if (typeof v === 'string') settings.chat[k] = v.trim() || undefined;
       }
       // '' clears the effort back to the provider default; invalid values are ignored.
-      for (const k of ['claudeEffort', 'codexEffort'] as const) {
+      for (const k of ['claudeEffort', 'codexEffort', 'antigravityEffort'] as const) {
         const v = c[k];
         if (v === '') delete settings.chat[k];
         else {

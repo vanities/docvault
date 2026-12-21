@@ -10,6 +10,7 @@
 export const CONTEXT_EXEMPT: Readonly<Record<string, string>> = {
   '.docvault-settings.json': 'API keys, secrets and app settings',
   '.rclone.conf': 'Dropbox credentials',
+  '.antigravity': 'the Google Antigravity agent, its sign-in and its own conversations',
   '.docvault-config-backup.enc': 'encrypted copy of the other data files, for off-site backup',
   'sync-to-dropbox.sh': 'the Dropbox sync script, copied into the data folder',
   '.docvault-model-cache.json': 'the list of models each AI provider offers',

@@ -17,39 +17,15 @@ import {
   type CodexServerRequest,
   type CodexTurnInput,
 } from './codex-app-server.js';
-import { DATA_DIR } from '../data.js';
+import { buildAgentDataView } from './agent-data-view.js';
 import { createLogger } from '../logger.js';
 
 const log = createLogger('CodexChat');
-
-// Files in DATA_DIR that codex must NOT see (secrets — exchange + provider API
-// keys). Everything else (documents, parsed data, metadata, external sources)
-// is fair game for the agent to read.
-const SECRET_FILES = new Set(['.docvault-settings.json', '.codex', '.rclone.conf']);
 
 // Codex item types that are NOT tool activity — don't surface them as tool
 // calls. `userMessage` is the echo of the user's own message; the assistant
 // text + reasoning have their own delta events.
 const NON_TOOL_ITEMS = new Set(['agentMessage', 'reasoning', 'userMessage']);
-
-/**
- * Build a read-only view of DATA_DIR that omits secret files, by symlinking
- * each non-secret top-level entry into a temp dir. Rebuilt per turn so newly
- * added entities/documents show up. Codex's cwd points here.
- */
-async function buildDataView(): Promise<string> {
-  const viewDir = await fs.mkdtemp(path.join(os.tmpdir(), 'docvault-codex-view-'));
-  try {
-    for (const entry of await fs.readdir(DATA_DIR)) {
-      if (SECRET_FILES.has(entry)) continue;
-      await fs.symlink(path.join(DATA_DIR, entry), path.join(viewDir, entry));
-    }
-  } catch (error) {
-    await fs.rm(viewDir, { recursive: true, force: true });
-    throw error;
-  }
-  return viewDir;
-}
 
 function str(v: unknown): string | undefined {
   return typeof v === 'string' ? v : undefined;
@@ -90,7 +66,7 @@ export async function runCodexChat(opts: CodexChatOptions): Promise<void> {
   log.info(
     `[ai-billing] codex-chat → ChatGPT SUBSCRIPTION (CODEX_HOME auth.json) · model=${opts.model ?? 'default'}`
   );
-  const cwd = await buildDataView();
+  const cwd = await buildAgentDataView('docvault-codex-view-');
   let bridge: Awaited<ReturnType<typeof openChatToolBridge>> | undefined;
   try {
     if (opts.tools?.length) bridge = await openChatToolBridge(opts.tools, opts.signal);

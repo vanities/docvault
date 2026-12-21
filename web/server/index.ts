@@ -101,6 +101,7 @@ import type { Generator } from './daily-news-store.js';
 import { handleEmailRoutes } from './routes/email.js';
 import { handleModelsRoutes } from './routes/models.js';
 import { handleCodexAuthRoutes } from './routes/codex-auth.js';
+import { handleAntigravityRoutes } from './routes/antigravity.js';
 import { handleBackupRoutes } from './routes/backup.js';
 import {
   handleBrokerIntegrationRoutes,
@@ -1557,6 +1558,9 @@ export async function handleRequest(
 
   const codexAuthResponse = await handleCodexAuthRoutes(req, url, pathname);
   if (codexAuthResponse) return codexAuthResponse;
+
+  const antigravityResponse = await handleAntigravityRoutes(req, url, pathname);
+  if (antigravityResponse) return antigravityResponse;
 
   // voice transcription proxy (forwards audio to a configurable
   // OpenAI-compatible /audio/transcriptions service — whisper.cpp,

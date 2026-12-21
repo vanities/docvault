@@ -192,6 +192,15 @@ The snapshot scheduler records every source's `metrics()` once a day under `cont
 
 `DOCVAULT_CONNECTIVITY_PROBES` replaces the probe URLs or turns the check off (`off` means always online); the test run sets it to `off`, so no test probes the real network. The Dropbox task reads the sync script's status file after it runs, because the script exits 0 even when rclone failed.
 
+**Antigravity chat runs Google's own agent, read-only by rule** (`web/server/llm/antigravity*.ts`, `agent-commands.ts`). DocVault starts the official `agy acp` binary and never opens its sign-in file: Google's Antigravity terms allow wrapping the unmodified agent over the Agent Client Protocol and forbid reusing its tokens or using it as a plain model backend, so Antigravity powers chat only, never parsing or other direct model calls. Four things keep it read-only, and a change must keep all four:
+
+1. **Deny rules** that agy enforces itself: `ensureAgySettings` writes them into agy's `settings.json` before every session (file writes, write-capable programs, credentials, agy's own sign-in, system paths) and pins `toolPermission` to `request-review`.
+2. **Every shell command asks**, and `checkCommand` approves only a few read-only programs with plain arguments: no pipes, redirects, chains, variables or `..`, and paths only inside the data view or under a non-secret data-folder entry. agy can list folders only through its shell, and its own sandbox needs kernel namespaces that the container lacks.
+3. **The agent's environment is built from an allowlist** (`antigravityEnv`), never `process.env`: DocVault's environment holds the master key and other secrets.
+4. **The working folder is a view** (`buildAgentDataView`) that leaves out `AGENT_HIDDEN_ENTRIES`.
+
+agy ends a turn the moment a command is refused, with no answer, so `runAntigravityChat` continues the turn (at most three times; the last asks for the answer with no more commands).
+
 **Package installs:** This project uses both pnpm and bun. After adding a dependency with `pnpm add <pkg>`, always run `bun install` to sync `bun.lock`, then commit both `package.json` and `bun.lock`. The Docker build uses `bun install --frozen-lockfile` so an out-of-sync `bun.lock` breaks CI. `pnpm-lock.yaml` is gitignored.
 
 ## Architecture
