@@ -17,11 +17,14 @@ TAGS_JSON='["nick-rochefort","scuffed-realtor","youtube","home"]'
 # title that matches TITLE_INCLUDE and not TITLE_EXCLUDE is filed (case-insensitive
 # regexes; an empty TITLE_INCLUDE files everything). The rest are listed in
 # skipped-off-topic.tsv and reconsidered each run, so widening the filter picks them up.
-TITLE_INCLUDE='scuffed realtor|hans lorei|interior|design|decorat|house|home|mansion|listing|real estate|realtor|renovat|remodel|kitchen|architect|furniture'
+TITLE_INCLUDE='scuffed ?realtor|hans lorei|interior|design|decorat|\bhouses?\b|\bhomes?\b|mansion|listing|real estate|realtor|renovat|remodel|kitchen|architect|furniture|zillow'
 TITLE_EXCLUDE='\bgta\b|gaming|tiktok|podcast'
 BASE_URL="${DOCVAULT_URL:-http://127.0.0.1:${DOCVAULT_PORT:-3005}}"
-LIMIT="${DOCVAULT_JOB_LIMIT:-5}"
-PLAYLIST_END="${DOCVAULT_PLAYLIST_END:-30}"
+# The window covers the whole channel (about 420 uploads and 270 streams, Dec 2026) so
+# the back catalog is filed, newest first, a few per run. Most of it cannot be: 202 of
+# the 208 house shows were members-only then, and those are listed, not requested.
+LIMIT="${DOCVAULT_JOB_LIMIT:-10}"
+PLAYLIST_END="${DOCVAULT_PLAYLIST_END:-1000}"
 STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
 OUT_DIR="$DATA_DIR/jobs/output/home-research/$JOB_ID/$STAMP"
 LATEST_DIR="$DATA_DIR/jobs/output/home-research/$JOB_ID/latest"
@@ -50,11 +53,12 @@ printf '%s\n' "${SOURCE_URLS[@]}" > "$OUT_DIR/source-url.txt"
 
 bun -e '
 const fs = require("fs");
-const [channelPathsRaw, storePath, processedPath, queuePath, limitRaw, includeRaw, excludeRaw, offTopicPath] = process.argv.slice(1);
+const [channelPathsRaw, storePath, processedPath, queuePath, limitRaw, includeRaw, excludeRaw, offTopicPath, membersOnlyPath] = process.argv.slice(1);
 const limit = Number(limitRaw || 5);
 const include = includeRaw ? new RegExp(includeRaw, "i") : null;
 const exclude = excludeRaw ? new RegExp(excludeRaw, "i") : null;
 const offTopic = [];
+const membersOnly = [];
 const norm = (s) => String(s || "").toLowerCase().replace(/\b(19|20)\d{2}[-/.]\d{1,2}[-/.]\d{1,2}\b/g, " ").replace(/[^a-z0-9]+/g, " ").trim().replace(/\s+/g, " ");
 const seenUrls = new Set();
 const seenTitles = new Set();
@@ -73,6 +77,7 @@ for (const e of entries) {
   const titleKey = norm(title);
   if (seenUrls.has(url) || (titleKey && seenTitles.has(titleKey))) continue;
   if ((include && !include.test(title)) || (exclude && exclude.test(title))) { offTopic.push([url, title]); continue; }
+  if (e?.availability === "subscriber_only") { membersOnly.push([url, title]); continue; }
   rows.push([url, title]);
   seenUrls.add(url);
   if (titleKey) seenTitles.add(titleKey);
@@ -81,10 +86,16 @@ for (const e of entries) {
 const tsv = (list) => list.map((r) => r.map((v) => String(v).replace(/[\t\r\n]+/g, " ")).join("\t")).join("\n") + (list.length ? "\n" : "");
 fs.writeFileSync(queuePath, tsv(rows));
 if (offTopic.length) fs.writeFileSync(offTopicPath, tsv(offTopic));
+if (membersOnly.length) fs.writeFileSync(membersOnlyPath, tsv(membersOnly));
 console.log(rows.length);
-' "$CHANNELS_CSV" "$DATA_DIR/.docvault-research.json" "$PROCESSED_URLS" "$OUT_DIR/new-videos.tsv" "$LIMIT" "$TITLE_INCLUDE" "$TITLE_EXCLUDE" "$OUT_DIR/skipped-off-topic.tsv" > "$OUT_DIR/new-count.txt"
+' "$CHANNELS_CSV" "$DATA_DIR/.docvault-research.json" "$PROCESSED_URLS" "$OUT_DIR/new-videos.tsv" "$LIMIT" "$TITLE_INCLUDE" "$TITLE_EXCLUDE" "$OUT_DIR/skipped-off-topic.tsv" "$OUT_DIR/skipped-members-only.tsv" > "$OUT_DIR/new-count.txt"
 if [ -s "$OUT_DIR/skipped-off-topic.tsv" ]; then
   printf '[%s] Left out %s off-topic title(s); see skipped-off-topic.tsv\n' "$JOB_ID" "$(wc -l < "$OUT_DIR/skipped-off-topic.tsv" | tr -d ' ')"
+fi
+# The channel listing marks members-only videos, so they are left out here instead of
+# costing a request each. They are not marked processed: one made public later is filed.
+if [ -s "$OUT_DIR/skipped-members-only.tsv" ]; then
+  printf '[%s] Left out %s members-only title(s); see skipped-members-only.tsv\n' "$JOB_ID" "$(wc -l < "$OUT_DIR/skipped-members-only.tsv" | tr -d ' ')"
 fi
 
 SUCCESS_COUNT=0
