@@ -51,6 +51,7 @@ struct WorkspaceSection: Identifiable {
                 .init(id: "predictions", title: "Predictions", symbol: "chart.bar"),
                 .init(id: "tech", title: "Tech", symbol: "desktopcomputer"),
                 .init(id: "local-news", title: "Local News", symbol: "mappin.and.ellipse"),
+                .init(id: "home-design", title: "Home Design", symbol: "lamp.table"),
             ]
         ),
         (

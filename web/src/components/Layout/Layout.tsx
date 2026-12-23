@@ -81,6 +81,9 @@ const TechView = lazy(() => import('../Tech/TechView').then((m) => ({ default: m
 const LocalNewsView = lazy(() =>
   import('../LocalNews/LocalNewsView').then((m) => ({ default: m.LocalNewsView }))
 );
+const HomeDesignView = lazy(() =>
+  import('../HomeDesign/HomeDesignView').then((m) => ({ default: m.HomeDesignView }))
+);
 const QuantView = lazy(() => import('../Quant/QuantView').then((m) => ({ default: m.QuantView })));
 const StrategyView = lazy(() =>
   import('../Strategy/StrategyView').then((m) => ({ default: m.StrategyView }))
@@ -245,6 +248,8 @@ export function Layout() {
         return <TechView />;
       case 'local-news':
         return <LocalNewsView />;
+      case 'home-design':
+        return <HomeDesignView />;
       case 'calendar':
         return <CalendarView />;
       case 'health':

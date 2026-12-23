@@ -306,7 +306,9 @@ function processFailure(result: YtDlpProcessResult, attempts: number): YouTubeTr
   const reason =
     result.stderr.trim().split('\n').filter(Boolean).at(-1)?.slice(0, 500) ||
     `yt-dlp exited ${result.exitCode}`;
-  if (/429|too many requests/i.test(result.stderr)) {
+  // \b: yt-dlp prints JS stack traces when a challenge solver breaks, and a line
+  // number such as :4292: read as a 429 and paused every channel for 15 minutes.
+  if (/\b429\b|too many requests/i.test(result.stderr)) {
     return new YouTubeTranscriptError(
       'YouTube rate limited caption requests (HTTP 429)',
       'rate-limited',

@@ -4,8 +4,8 @@
 //   • PDF upload  — text is pulled out via unpdf so it's searchable + readable.
 //   • Pasted text — transcripts, articles, and notes are stored verbatim; the
 //                   request body IS the text, so there's no extraction step.
-// Users add their own notes and tags. An AI summarizer can be layered on later
-// as an opt-in action.
+// Users add their own notes and tags. The one model call is picks: on request,
+// the Parsing model reads a home entry for what it recommends (../research-picks.ts).
 //
 // Routes:
 //   POST   /api/research/upload            — upload a PDF, extract text immediately
@@ -19,6 +19,9 @@
 //   GET    /api/research/:id/file          — raw file bytes (inline for browser viewer)
 //   PATCH  /api/research/:id               — update title / author / publisher / reportDate / sourceUrl / notes / tags / tickers
 //   POST   /api/research/:id/re-extract    — re-run text extraction (PDF entries only)
+//   GET    /api/research/picks             : what the entries recommend, by category (?domain=home)
+//   POST   /api/research/picks/run         : queue entries for a model to read for picks (billed, on request only)
+//     body: JSON { domain?, ids?, redo? }
 //   DELETE /api/research/:id                — delete entry + file
 //
 // Storage:
@@ -44,6 +47,14 @@ import { createLogger } from '../logger.js';
 import { normalizeTickers } from '../tickers.js';
 import { buildResearchIntelligence, type ResearchIntelligence } from '../research-intelligence.js';
 import {
+  PICKS_DOMAINS,
+  PICK_CATEGORIES,
+  estimatePicksCost,
+  extractResearchPicks,
+  listPicks,
+  type ResearchPicks,
+} from '../research-picks.js';
+import {
   buildResearchPoliticsBriefs,
   buildResearchPoliticsLinks,
 } from '../research-politics-links.js';
@@ -61,7 +72,7 @@ const withResearchMutation = createWriteLock();
 // Types
 // ---------------------------------------------------------------------------
 
-export const RESEARCH_DOMAINS = ['finance', 'health', 'politics', 'tech', 'local'] as const;
+export const RESEARCH_DOMAINS = ['finance', 'health', 'politics', 'tech', 'local', 'home'] as const;
 export type ResearchDomain = (typeof RESEARCH_DOMAINS)[number];
 
 /**
@@ -160,6 +171,10 @@ export interface ResearchEntry {
   linkedPersonIds?: string[];
   /** Deterministic source-grounded summary/claim extraction generated from `text`. */
   intelligence?: ResearchIntelligence;
+  /** What the entry recommends buying or doing, read by a model on request. Home entries only. */
+  picks?: ResearchPicks;
+  /** Why the last attempt to read picks failed. Cleared when a read succeeds. */
+  picksError?: string;
   lastUpdated: string;
 }
 
@@ -250,7 +265,11 @@ async function updateResearchEntry(
     if (!entry) return undefined;
     const previousText = entry.text;
     update(entry);
-    if (entry.text !== previousText) entry.intelligence = undefined;
+    if (entry.text !== previousText) {
+      entry.intelligence = undefined;
+      entry.picks = undefined;
+      entry.picksError = undefined;
+    }
     entry.lastUpdated = new Date().toISOString();
     await saveStore(store);
     return entry;
@@ -553,6 +572,105 @@ async function recoverStaleTranscriptionsUnlocked(): Promise<void> {
 }
 
 // ---------------------------------------------------------------------------
+// Picks: a model reads an entry for what it recommends (../research-picks.ts).
+// It runs only when the owner asks, one entry at a time, off the request path.
+// The queue is in memory: a restart drops what was waiting, and those entries
+// simply still have no picks, so there is nothing to recover on boot.
+// ---------------------------------------------------------------------------
+
+const picksQueue: string[] = [];
+let picksDraining = false;
+let picksCurrent: string | null = null;
+const picksRun = { done: 0, failed: 0, stopped: null as string | null };
+// One cause usually fails every entry the same way (a bad key, a refusal, a
+// rate limit), so a streak ends the run instead of spending a request on each.
+const PICKS_MAX_FAILURES_IN_A_ROW = 3;
+
+export interface PicksRunState {
+  running: boolean;
+  currentId: string | null;
+  queued: number;
+  done: number;
+  failed: number;
+  /** Why the last run ended early, if it did. */
+  stopped: string | null;
+}
+
+function picksRunState(): PicksRunState {
+  return {
+    running: picksDraining,
+    currentId: picksCurrent,
+    queued: picksQueue.length,
+    done: picksRun.done,
+    failed: picksRun.failed,
+    stopped: picksRun.stopped,
+  };
+}
+
+async function readPicksFor(id: string): Promise<boolean> {
+  const entry = (await loadStore()).entries[id];
+  if (!entry) return true; // deleted while it waited
+  try {
+    const picks = await extractResearchPicks(entry);
+    await updateResearchEntry(id, (current) => {
+      // The text changed while the model read it, so these picks cite lines that moved.
+      if (current.text !== entry.text) return;
+      current.picks = picks;
+      current.picksError = undefined;
+    });
+    return true;
+  } catch (err) {
+    const message = (err instanceof Error ? err.message : String(err))
+      .replace(/\s+/g, ' ')
+      .slice(0, 300);
+    log.error(`Picks read failed: id=${id}: ${message}`);
+    await updateResearchEntry(id, (current) => {
+      current.picksError = message;
+    });
+    return false;
+  }
+}
+
+async function drainPicksQueue(): Promise<void> {
+  if (picksDraining) return;
+  picksDraining = true;
+  const runMs = log.timer();
+  let failuresInARow = 0;
+  try {
+    while (picksQueue.length > 0) {
+      const id = picksQueue.shift()!;
+      picksCurrent = id;
+      if (await readPicksFor(id)) {
+        picksRun.done += 1;
+        failuresInARow = 0;
+        continue;
+      }
+      picksRun.failed += 1;
+      failuresInARow += 1;
+      if (failuresInARow >= PICKS_MAX_FAILURES_IN_A_ROW && picksQueue.length > 0) {
+        picksRun.stopped = `Stopped after ${failuresInARow} failures in a row with ${picksQueue.length} left unread.`;
+        log.warn(`Picks run stopped: failuresInARow=${failuresInARow} unread=${picksQueue.length}`);
+        picksQueue.length = 0;
+      }
+    }
+  } finally {
+    picksCurrent = null;
+    picksDraining = false;
+    log.info(`Picks run ended: done=${picksRun.done} failed=${picksRun.failed} in ${runMs()}ms`);
+  }
+}
+
+/** Queue entries for reading and start the run if none is going. Returns how many were added. */
+function startPicksRun(ids: string[]): number {
+  const waiting = new Set(picksCurrent ? [...picksQueue, picksCurrent] : picksQueue);
+  const fresh = [...new Set(ids)].filter((id) => !waiting.has(id));
+  if (!picksDraining) Object.assign(picksRun, { done: 0, failed: 0, stopped: null });
+  picksQueue.push(...fresh);
+  if (picksQueue.length > 0) void drainPicksQueue();
+  return fresh.length;
+}
+
+// ---------------------------------------------------------------------------
 // Route handler
 // ---------------------------------------------------------------------------
 
@@ -832,6 +950,72 @@ export async function handleResearchRoutes(
         `domain=${domain}`
     );
     return jsonResponse({ entry: { ...entry, transcribeStatus: 'pending' } });
+  }
+
+  // GET /api/research/picks?domain=home: every pick, the entries they came
+  // from, what is still unread, and the state of a run. Matched before the
+  // per-entry routes below so "/picks" isn't read as an id.
+  if (sub === '/picks' && req.method === 'GET') {
+    const domainParam = url.searchParams.get('domain');
+    const entries = (
+      await listResearchEntries(isResearchDomain(domainParam) ? domainParam : undefined)
+    ).filter((e) => PICKS_DOMAINS.includes(e.domain));
+    const unread = entries.filter((e) => !e.picks && (e.text ?? '').trim() !== '');
+    const unreadChars = unread.reduce((n, e) => n + (e.text?.length ?? 0), 0);
+    return jsonResponse({
+      categories: PICK_CATEGORIES,
+      picks: listPicks(entries),
+      entries: entries.map((e) => ({
+        id: e.id,
+        title: e.title ?? e.filename ?? null,
+        publisher: e.publisher ?? e.author ?? null,
+        reportDate: e.reportDate ?? e.uploadedAt.slice(0, 10),
+        sourceUrl: e.sourceUrl ?? null,
+        chars: e.text?.length ?? 0,
+        pickCount: e.picks ? e.picks.picks.length : null,
+        readAt: e.picks?.extractedAt ?? null,
+        error: e.picksError ?? null,
+      })),
+      unread: {
+        entries: unread.length,
+        chars: unreadChars,
+        estimate: unread.length > 0 ? await estimatePicksCost(unreadChars) : null,
+      },
+      run: picksRunState(),
+    });
+  }
+
+  // POST /api/research/picks/run: queue entries for the model to read. This
+  // spends the owner's AI credits, so nothing else in the server calls it.
+  // With `ids` it reads exactly those (again, if they were read before); with
+  // only `domain` it reads what is unread there, or everything when `redo`.
+  if (sub === '/picks/run' && req.method === 'POST') {
+    const body = await readJsonBody<{ domain?: unknown; ids?: unknown; redo?: unknown }>(req).catch(
+      () => null
+    );
+    const rawIds = body?.ids;
+    const ids = Array.isArray(rawIds)
+      ? rawIds.filter((x): x is string => typeof x === 'string')
+      : null;
+    const rawDomain = body?.domain;
+    const domain = isResearchDomain(rawDomain) ? rawDomain : null;
+    if (!ids && !(domain && PICKS_DOMAINS.includes(domain))) {
+      return jsonResponse(
+        { error: `Give "ids", or a "domain" that has picks (${PICKS_DOMAINS.join(', ')})` },
+        400
+      );
+    }
+    const readable = (await listResearchEntries(domain ?? undefined)).filter(
+      (e) => PICKS_DOMAINS.includes(e.domain) && (e.text ?? '').trim() !== ''
+    );
+    const chosen = ids
+      ? readable.filter((e) => ids.includes(e.id))
+      : readable.filter((e) => body?.redo === true || !e.picks);
+    const queued = startPicksRun(chosen.map((e) => e.id));
+    log.info(
+      `Picks run requested: chosen=${chosen.length} queued=${queued} redo=${body?.redo === true}`
+    );
+    return jsonResponse({ queued, run: picksRunState() }, 202);
   }
 
   // GET /api/research/politics-links — joins politics-domain research claims

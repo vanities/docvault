@@ -73,7 +73,8 @@ import XCTest
             ("health-nutrition", "Nutrition"), ("health-sickness", "Sickness"),
             ("health-analysis", "Health Analysis"), ("health-research", "Health Research"),
             ("deep-research", "Deep Research"), ("daily-news", "Daily News"), ("tech", "Tech"),
-            ("local-news", "Local News"), ("politics", "Politics"), ("predictions", "Predictions"),
+            ("local-news", "Local News"), ("home-design", "Home Design"),
+            ("politics", "Politics"), ("predictions", "Predictions"),
             ("chat", "Chat"), ("chat-history", "Chat History"),
             ("external-sources", "External Sources"), ("settings", "Server Settings"),
         ]

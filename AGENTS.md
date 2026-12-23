@@ -155,6 +155,7 @@ ssh nas 'node -e "const fs=require(\"fs\"); const d=JSON.parse(fs.readFileSync(\
 1. Add the view name to the `NavView` union type in `web/src/contexts/AppContext.tsx`
 2. Add the view name to the `validViews` Set in `web/src/contexts/AppContext.tsx`
 3. Add the `case 'your-view':` to the view switch in `web/src/components/Layout/Layout.tsx`
+4. Add a feature with the same id to `ios/DocVault/Models/NativeCatalog.swift`, list it in `ios/DocVault/Views/WorkspaceView.swift`, and add the id to the feature lists in the iOS tests
 
 Missing any of these causes the sidebar click to silently render the wrong view. This contract is enforced by `web/src/contexts/navigation-wiring.test.ts` (runs in CI) — if it fails, it names the missing entry.
 
@@ -181,6 +182,12 @@ Assignments run on the Claude backend only, because Codex has no DocVault write 
 - Deep Research reads them only when the owner ticks "Use my DocVault data" on that run (`useOwnerData`): every engine gets a short owner brief (`context/brief.ts`), and the Claude agent engine also gets the two tools.
 
 The snapshot scheduler records every source's `metrics()` once a day under `context-history/`, which is how stores that keep only today's value (debts, account balances) still report dated changes. When a feature stores new data, register a source for it: `context/coverage.test.ts` fails while any data file or folder the server names belongs to no source, unless `context/coverage.ts` exempts it with a reason. Its not-wired list is empty and must stay empty. Bank transactions ride on the same SimpleFIN request as balances (no extra quota) into `.docvault-bank-transactions.json`, which keeps them after SimpleFIN's 90-day window. The SimpleFIN sync is that file's only writer, and it leaves an unreadable ledger untouched rather than starting a new one.
+
+**Research picks are the one model read in the research library** (`web/server/research-picks.ts`). Everything else there is deterministic and free. A picks read sends an entry's text to the Parsing model and bills the owner, so it runs only from `POST /api/research/picks/run`, never on ingest or on a schedule.
+
+1. Nothing the model returns is kept on trust. Each pick copies a few words from the line it cites; `groundPicks` drops a pick whose words are not in the stored text, ties the rest to the line the words are on, and takes the quote from the stored text. Captions misspell names, so a corrected name keeps the captions' spelling in `heard`.
+2. Only domains in `PICKS_DOMAINS` are read (today `home`), and an entry's picks are cleared when its text changes.
+3. The queue is in memory and ends a run after three failures in a row. A restart drops what was waiting, and those entries are simply still unread.
 
 **A failure while the internet is down belongs to the outage** (`web/server/connectivity.ts`). After a power cut the server can boot hours before the internet returns, and every fetch, alert check and email then failed and turned into failure streaks and "blind" alert emails. So before recording a failure, code asks `internetIsDown()`, and a failure is excused only when two signals agree: its text looks like a network failure (`looksLikeNetworkFailure`: DNS, connect, timeout; a 403 or parse error never does) and a live probe reaches none of the probe endpoints. Probing is lazy: each network-shaped failure triggers a probe (failures that land together share one), only a "down" answer is reused (for a minute; an "up" answer is not, because the line can drop the second after a good probe), and while down the server re-probes every minute. The first probe that gets through closes the outage in `.docvault-connectivity.json` and runs the `onReconnect` listeners. The rule applies in five places, and a new place that records failures should join them:
 

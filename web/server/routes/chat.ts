@@ -1341,6 +1341,7 @@ async function toolReadResearch(input: { id: string }): Promise<unknown> {
     tags: entry.tags ?? [],
     notes: entry.notes ?? null,
     intelligence: entry.intelligence ?? null,
+    picks: entry.picks?.picks ?? null,
     textTruncated: truncated,
     text: text === null ? null : truncated ? text.slice(0, MAX_PARSED_TEXT_CHARS) : text,
   };

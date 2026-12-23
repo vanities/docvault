@@ -11,7 +11,7 @@ import Testing
             "health-activity", "health-heart", "health-sleep", "health-workouts", "health-body",
             "health-records", "health-dna", "health-nutrition", "health-sickness",
             "health-analysis", "health-research", "deep-research", "daily-news", "tech",
-            "local-news", "politics", "predictions", "chat", "chat-history", "external-sources",
+            "local-news", "home-design", "politics", "predictions", "chat", "chat-history", "external-sources",
             "settings",
         ]
         #expect(Set(NativeCatalog.features.map(\.id)) == ids)

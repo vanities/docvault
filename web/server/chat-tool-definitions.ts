@@ -76,7 +76,7 @@ export const RESEARCH_CHAT_TOOLS: ChatToolDefinition[] = [
     inputSchema: {
       title: z.string().trim().min(1).max(300),
       text: z.string().min(1).max(200_000),
-      domain: z.enum(['finance', 'health', 'politics', 'tech', 'local']),
+      domain: z.enum(['finance', 'health', 'politics', 'tech', 'local', 'home']),
       sourceUrl: z.string().url().max(4000).optional(),
       author: z.string().max(300).optional(),
       publisher: z.string().max(300).optional(),

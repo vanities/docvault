@@ -1,6 +1,7 @@
 import { loadSettings } from '../../data.js';
 import { countMarkdown, repoDir } from '../../external-sources.js';
 import { listResearchEntries, type ResearchEntry } from '../../routes/research.js';
+import { listPicks, type PickListing } from '../../research-picks.js';
 import { createLogger } from '../../logger.js';
 import { ReadCollector, windowTest, type DateTest } from '../request.js';
 import type { ContextSource } from '../types.js';
@@ -54,7 +55,10 @@ export const researchSource: ContextSource = {
   async read(req) {
     const r = new ReadCollector();
     await r.part('research/full-text', async () => {
-      const entries = (await listResearchEntries()).filter((e) => e.domain !== 'local');
+      // Local news and home design each have their own source below.
+      const entries = (await listResearchEntries()).filter(
+        (e) => e.domain !== 'local' && e.domain !== 'home'
+      );
       r.lines.push(
         ...buildResearchDigestItems(entries, windowTest(req), { cite: (e) => r.cite(e.sourceUrl) })
       );
@@ -85,6 +89,76 @@ export const localNewsSource: ContextSource = {
         })
       );
       log.info(`[read] local-news full-text=${r.lines.length} linkable=${r.citations.length}`);
+    });
+    return r.result();
+  },
+};
+
+// Home design is reference material, not news, so its transcripts stay off the
+// research desk. Readers get the picks drawn from them instead: all of them
+// for a query, and for an edition only a few from pieces filed in its window
+// (a channel's back catalog can file dozens of videos in a day).
+const HOME_PICKS_IN_AN_EDITION = 8;
+
+function clock(totalSec: number): string {
+  const h = Math.floor(totalSec / 3600);
+  const m = Math.floor((totalSec % 3600) / 60);
+  const s = String(totalSec % 60).padStart(2, '0');
+  return h > 0 ? `${h}:${String(m).padStart(2, '0')}:${s}` : `${m}:${s}`;
+}
+
+function homePickLine(p: PickListing): string {
+  const what = `${p.name} (${p.kind}${p.price ? `, ${p.price}` : ''})`;
+  const said = [p.who, p.entryTitle ? `"${p.entryTitle}"` : null, p.publisher]
+    .filter(Boolean)
+    .join(', ');
+  const at = p.timestampSec === undefined ? '' : ` at ${clock(p.timestampSec)}`;
+  return `Home pick, ${p.category}, ${p.verdict}: ${what}. ${p.note}${said ? ` Source: ${said}${at}.` : ''}`;
+}
+
+export const homeDesignSource: ContextSource = {
+  id: 'home-design',
+  label: 'Home design picks',
+  group: 'research',
+  description:
+    'What the saved home design videos and articles recommend buying or doing, by category ' +
+    '(lighting, paint, plumbing, hardware, furniture and more): the thing, the verdict, who said ' +
+    'it and where. A query gets every pick whatever the window; an edition gets a few from ' +
+    'pieces filed in its window.',
+  files: RESEARCH_FILES,
+  async read(req) {
+    const r = new ReadCollector();
+    await r.part('research/home-picks', async () => {
+      const entries = (await listResearchEntries()).filter((e) => e.domain === 'home');
+      const everything = req.purpose === 'query';
+      const inWindow = windowTest(req);
+      const picks = listPicks(
+        everything ? entries : entries.filter((e) => filedInWindow(e, inWindow))
+      );
+      const shown = everything ? picks : picks.slice(0, HOME_PICKS_IN_AN_EDITION);
+      // One link per piece, however many picks it gave.
+      const tags = new Map<string, string>();
+      for (const pick of shown) {
+        if (!tags.has(pick.entryId)) {
+          const entry = entries.find((e) => e.id === pick.entryId);
+          tags.set(pick.entryId, r.cite(entry?.sourceUrl));
+        }
+        r.lines.push(homePickLine(pick) + tags.get(pick.entryId));
+      }
+      if (picks.length > shown.length) {
+        r.lines.push(
+          `${picks.length - shown.length} more home design pick(s) from these pieces are on the Home design page.`
+        );
+      }
+      const unread = entries.filter((e) => !e.picks && (e.text ?? '').trim() !== '').length;
+      if (everything && unread > 0) {
+        r.lines.push(
+          `${unread} saved home design piece(s) have not been read for picks yet (Home design page).`
+        );
+      }
+      log.info(
+        `[read] home-design picks=${shown.length}/${picks.length} pieces=${entries.length} unread=${unread}`
+      );
     });
     return r.result();
   },

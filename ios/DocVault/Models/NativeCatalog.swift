@@ -1739,6 +1739,12 @@ enum NativeCatalog {
             ]
         ),
         .init(
+            id: "home-design", title: "Home Design", symbol: "lamp.table", group: "Knowledge",
+            resources: [
+                researchInbox("research-home", domain: .home),
+            ]
+        ),
+        .init(
             id: "politics", title: "Politics", symbol: "globe.americas", group: "Knowledge",
             resources: [
                 .init(

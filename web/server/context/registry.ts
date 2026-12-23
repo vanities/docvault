@@ -44,6 +44,7 @@ import { politicsSource } from './sources/politics.js';
 import { propertyEquitySource } from './sources/property-equity.js';
 import {
   externalSourcesSource,
+  homeDesignSource,
   localNewsSource,
   researchFilingsSource,
   researchSource,
@@ -68,6 +69,7 @@ export const CONTEXT_SOURCES: readonly ContextSource[] = [
   researchSource,
   externalSourcesSource,
   localNewsSource,
+  homeDesignSource,
   salesSource,
   mileageSource,
   strategySource,

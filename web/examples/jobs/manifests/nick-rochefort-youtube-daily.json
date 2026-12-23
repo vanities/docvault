@@ -1,0 +1,9 @@
+{
+  "id": "nick-rochefort-youtube-daily",
+  "label": "Nick Rochefort (Scuffed Realtor) YouTube daily metadata pull",
+  "kind": "local-script",
+  "schedule": "daily",
+  "script": "scripts/nick-rochefort-youtube.local.sh",
+  "enabled": false,
+  "tags": ["research", "youtube", "nick-rochefort", "home"]
+}

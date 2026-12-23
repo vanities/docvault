@@ -4,7 +4,7 @@ import Testing
 
 @MainActor struct NativeResearchTests {
     @Test func allInboxEntryPointsUseTheServerDomainVocabulary() throws {
-        for id in ["quant-research", "research-quant", "research-health", "research-politics", "research-tech", "research-local"] {
+        for id in ["quant-research", "research-quant", "research-health", "research-politics", "research-tech", "research-local", "research-home"] {
             let resource = try #require(NativeCatalog.resource(id))
             let domain = try #require(ResearchDomain.resource(resource))
             #expect(try VaultRequest(resource.path, scope: .init()).query["domain"] == domain.rawValue)

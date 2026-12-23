@@ -31,6 +31,7 @@ import {
   Brain,
   MessageCircle,
   Library,
+  Lamp,
   Newspaper,
   Telescope,
   Cpu,
@@ -872,6 +873,16 @@ export function Sidebar({ onAddEntity, onClose }: SidebarProps) {
               icon={MapPin}
               activeColor="bg-rose-500/10"
               activeTextColor="text-rose-400"
+              activeView={activeView}
+              isProcessing={isProcessing}
+              onClick={handleViewClick}
+            />
+            <NavButton
+              view="home-design"
+              label="Home design"
+              icon={Lamp}
+              activeColor="bg-orange-500/10"
+              activeTextColor="text-orange-400"
               activeView={activeView}
               isProcessing={isProcessing}
               onClick={handleViewClick}

@@ -1,7 +1,7 @@
 import Foundation
 
 enum ResearchDomain: String, CaseIterable, Sendable {
-    case finance, health, politics, tech, local
+    case finance, health, politics, tech, local, home
     var title: String {
         switch self {
         case .finance: "Finance"
@@ -9,11 +9,12 @@ enum ResearchDomain: String, CaseIterable, Sendable {
         case .politics: "Politics"
         case .tech: "Tech"
         case .local: "Local"
+        case .home: "Home design"
         }
     }
 
     static func resource(_ resource: NativeResource) -> Self? {
-        guard ["quant-research", "research-quant", "research-health", "research-politics", "research-tech", "research-local"].contains(resource.id) else { return nil }
+        guard ["quant-research", "research-quant", "research-health", "research-politics", "research-tech", "research-local", "research-home"].contains(resource.id) else { return nil }
         let query = URLComponents(string: "https://native.invalid/" + resource.path)?.queryItems
         guard let raw = query?.first(where: { $0.name == "domain" })?.value else { return nil }
         return .init(rawValue: raw)

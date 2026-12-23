@@ -23,7 +23,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { useTopN } from '@/hooks/useTopN';
 import { ShowMore } from '@/components/ui/ShowMore';
 
-type ResearchPanelDomain = 'finance' | 'politics' | 'tech' | 'local';
+type ResearchPanelDomain = 'finance' | 'politics' | 'tech' | 'local' | 'home';
 
 interface ResearchEntry {
   id: string;
@@ -376,11 +376,15 @@ export function ResearchPanel({
   title = 'Research',
   description = 'Upload PDFs or video/audio, paste transcripts/articles, or fetch YouTube captions into the research store.',
   pdfHint = 'Research PDFs from Cowen, Lyn Alden, Fidelity, Raoul Pal, etc. Text is extracted automatically — no AI parsing.',
+  onEntriesChange,
 }: {
   domain?: ResearchPanelDomain;
   title?: string;
   description?: string;
   pdfHint?: string;
+  /** Called with a signature of the inbox (ids, and which have text) whenever it changes,
+   *  so a wrapper view can keep panels built from the same entries in step. */
+  onEntriesChange?: (signature: string) => void;
 }) {
   const [entries, setEntries] = useState<ResearchEntry[]>([]);
   const list = useTopN(entries, 10);
@@ -418,6 +422,10 @@ export function ResearchPanel({
   useEffect(() => {
     void load();
   }, [load]);
+
+  useEffect(() => {
+    onEntriesChange?.(entries.map((e) => `${e.id}:${e.text ? 1 : 0}`).join(','));
+  }, [entries, onEntriesChange]);
 
   // ---- Upload ----
 

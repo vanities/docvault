@@ -133,6 +133,21 @@ describe('YouTube caption collection', () => {
     expect(h.commands).toHaveLength(4);
   });
 
+  test('digits inside a solver stack trace are not a rate limit', async () => {
+    const h = harness([
+      {
+        exitCode: 1,
+        stdout: '',
+        stderr:
+          'WARNING: [youtube] [jsc] Error solving n challenge request\n' +
+          '    at Object.g.H (eval at <anonymous> (file:///tmp/stdin.js:58:6268), <anonymous>:4292:7)\n' +
+          'ERROR: [youtube] abc123: This video is not available',
+      },
+    ]);
+    await expect(h.fetch(FIRST)).rejects.toMatchObject({ code: 'extractor', retryable: false });
+    expect((await h.fetch(SECOND)).videoId).toBe(SECOND);
+  });
+
   test('does not repeatedly request a permanently unavailable video', async () => {
     const h = harness([{ exitCode: 1, stdout: '', stderr: 'ERROR: Private video' }]);
     await expect(h.fetch(FIRST)).rejects.toMatchObject({

@@ -202,6 +202,7 @@ export type NavView =
   | 'predictions'
   | 'tech'
   | 'local-news'
+  | 'home-design'
   | 'calendar'
   | 'alerts'
   | 'health'
@@ -449,6 +450,7 @@ export function AppProvider({ children }: AppProviderProps) {
         'predictions',
         'tech',
         'local-news',
+        'home-design',
         'calendar',
         'alerts',
         'health',

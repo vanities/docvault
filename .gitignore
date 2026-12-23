@@ -356,6 +356,9 @@ docs/ios/*.png
 !web/server/research-politics-links.test.ts
 !web/server/routes/research.domain.test.ts
 !web/server/routes/research.intelligence.test.ts
+# Research picks tests use an invented transcript (Acme Lighting), a stand-in model and a temp store
+!web/server/research-picks.test.ts
+!web/server/routes/research.picks.test.ts
 # Exception: logger file-switch test logs one fabricated line into a temp directory
 !web/server/logger-files.test.ts
 
